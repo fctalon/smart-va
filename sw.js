@@ -1,7 +1,7 @@
 /* Smart VA service worker: keeps the app itself on the device so it opens with weak or no signal.
    It never stores case data. Cases stay in the app's own storage, as before.
    Calls to other sites (AI, Europe PMC, Google Sheet sync) go straight to the internet, untouched. */
-const VERSION = 'smartva-3.1-pwa-1';
+const VERSION = 'smartva-3.1-pwa-2';
 const SHELL = ['./', './index.html', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png', './icons/favicon-64.png'];

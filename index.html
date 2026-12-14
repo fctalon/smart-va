@@ -12,6 +12,23 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Smart VA">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
+<script>
+/* One-tap setup link: opening …/smart-va/#api=<Apps Script /exec link>&pin=<office PIN> saves the
+   Google Sheet link and PIN on this device only, then clears them from the address bar.
+   The part after # is never sent to the web server, and the link is not kept in the public code. */
+(function(){
+  try{
+    if(!location.hash || location.hash.indexOf('api=')<0) return;
+    var q=new URLSearchParams(location.hash.slice(1)), api=(q.get('api')||'').trim(), pin=(q.get('pin')||'').trim();
+    if(/^https:\/\/script\.google(usercontent)?\.com\/.+\/exec$/.test(api)){
+      localStorage.setItem('va_mlsd_api_url', JSON.stringify(api));
+      if(q.has('pin')) localStorage.setItem('va_mlsd_office_pin', JSON.stringify(pin));
+      sessionStorage.setItem('va_setup_done','1');
+    }
+    history.replaceState(null,'',location.pathname+location.search);
+  }catch(e){}
+})();
+</script>
 <title>Smart Verbal Autopsy v2 &amp; ICD-11 Cause of Death — CHO Davao MLSD</title>
 <style id="app-css">
 *{box-sizing:border-box}
