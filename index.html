@@ -19836,7 +19836,11 @@ function autosaveTick(force){
     const r=collectRecord(); if(!recordHasContent(r)) return;
     const h=contentHash(r); if(!force && h===state.savedHash) return;
     const ref=(r.caseRef||'').trim(); if(!/^[A-Za-z0-9][\w\-\/]{2,40}$/.test(ref) || /-$/.test(ref) || state.refDup) return;
-    if(state.curRef && state.curRef!==ref){ const old=CASES.find(c=>c.caseRef===state.curRef); if(old && !old._base){ CASES=CASES.filter(c=>c!==old); } }
+    if(state.curRef && state.curRef!==ref){ const old=CASES.find(c=>c.caseRef===state.curRef);
+      /* Dec 2026: the same entry got a new Case Ref (initials or date changed). Remember the old one so its Google Sheet row is
+         removed once the new Case Ref is saved there, and the patient keeps one row. */
+      if(old && (old._base || state.pushing===old.caseRef)){ state.renamed=state.renamed||{}; state.renamed[ref]={from:old.caseRef, createdAt:old.createdAt||''}; }
+      if(old){ CASES=CASES.filter(c=>c!==old); } }
     state.curRef=ref;
     const prev=CASES.find(c=>c.caseRef===ref); if(prev && prev.createdAt) r.createdAt=prev.createdAt; else if(!r.createdAt) r.createdAt=r.updatedAt;
     r._base=prev?prev._base:''; r._dirty=(prev&&prev._dirty)||!!state.userEdited||force===true; if(state.userEdited||force===true) r._editedAt=new Date().toISOString(); else if(prev) r._editedAt=prev._editedAt;
@@ -19850,8 +19854,9 @@ setInterval(()=>{
   if(getApiUrl()){
     const idle=Date.now()-(state.lastEdit||0);
     const cur=CASES.find(c=>c.caseRef===$('caseRef').value.trim());
-    if(cur && cur._dirty && idle>3000 && !state.pushing && !state.conflict) pushCloud(cur);
-    else if(idle>3000 && !state.pushing && !state.conflict && Date.now()-(state.lastRetry||0)>30000){ state.lastRetry=Date.now(); const d=CASES.find(c=>c._dirty && c.caseRef!==$('caseRef').value.trim()); if(d) pushCloud(d); }
+    const typingRef=document.activeElement && document.activeElement.id==='refInitials';
+    if(cur && cur._dirty && idle>10000 && !typingRef && !state.pushing && !state.conflict) pushCloud(cur);
+    else if(idle>10000 && !state.pushing && !state.conflict && Date.now()-(state.lastRetry||0)>30000){ state.lastRetry=Date.now(); const d=CASES.find(c=>c._dirty && c.caseRef!==$('caseRef').value.trim()); if(d) pushCloud(d); }
     if(idle>5000 && !state.pushing && Date.now()-(state.lastPull||0)>30000){ state.lastPull=Date.now(); syncFromCloud(false); }
   }
   const today=new Date().toDateString(); if(state.logDay && state.logDay!==today) renderLog(); 
@@ -19919,6 +19924,7 @@ async function pushCloud(rec, force, quiet){
     const l=CASES.find(c=>c.caseRef===rec.caseRef);
     if(j.ok){
       if(l){ l._base=j.updatedAt; l.updatedAt=j.updatedAt; if(tms(l._editedAt)<=tms(rec._editedAt)) l._dirty=false; persistLocal(); }
+      dropRenamedRow(rec);
       setCloudStatus('✓ '+rec.caseRef+' on Google Sheet at '+new Date().toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit',second:'2-digit'})+(j.missing&&j.missing.length?' — sheet lacks: '+j.missing.join(', '):''));
       if(j.missing && j.missing.length) showSyncBanner('<b>Some fields were not saved to the Google Sheet</b> (missing columns: '+esc(j.missing.join(', '))+'). Update Code.gs and deploy a new version (More → Cloud Sync Setup).','missing');
       else if($('syncBanner').dataset.kind==='missing') showSyncBanner('');
@@ -19927,6 +19933,15 @@ async function pushCloud(rec, force, quiet){
     } else { state.lastPushErr=(j.error||'error'); setCloudStatus('error — '+(j.error||'unknown')); if(!quiet) toast('Google Sheet refused '+rec.caseRef+': '+(j.error||'error')+' (kept on this device)'); }
   }catch(e){ state.lastPushErr='no connection'; setCloudStatus('offline — '+rec.caseRef+' saved on this device; will retry'); }
   finally{ state.pushing=null; }
+}
+/* Dec 2026: remove the Sheet row of a Case Ref that this entry used before it was renamed (one row per patient). */
+async function dropRenamedRow(rec){
+  const rn=state.renamed&&state.renamed[rec.caseRef]; if(!rn || !rn.from || rn.from===rec.caseRef) return;
+  if(CASES.some(c=>c.caseRef===rn.from)) { delete state.renamed[rec.caseRef]; return; }   /* the old Case Ref is in use again: keep it */
+  try{
+    const j=await cloudFetchJSON(getApiUrl(),{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'delete',pin:getPin(),caseRef:rn.from})});
+    if(j && j.ok){ delete state.renamed[rec.caseRef]; const d=store.get('va_mlsd_deleted',[])||[]; if(d.indexOf(rn.from)<0){ d.push(rn.from); store.set('va_mlsd_deleted',d); } }
+  }catch(e){}
 }
 function handleConflict(ref, row){
   const l=CASES.find(c=>c.caseRef===ref);
@@ -20011,9 +20026,15 @@ async function pushPending(rows, manual){
       if(deleted.indexOf(ref)>=0) return false;
       if(state.conflict && state.conflict.ref===ref) return false;
       const r=remote[ref];
-      if(!r) return true;                                    /* on this computer but not on the sheet: send it */
+      if(!r){
+        /* Dec 2026: it reached the sheet before and is gone now, so someone deleted it there (e.g. a duplicate). Follow the
+           sheet instead of putting it back, unless this computer has edits that were never sent. */
+        if(c._base && !c._dirty && ref!==openRef){ c.__gone=true; return false; }
+        return true;                                          /* on this computer but not on the sheet: send it */
+      }
       return !!c._dirty && tms(r.updatedAt)<=tms(c._base);   /* local edits not yet sent, sheet unchanged since */
     });
+    if(CASES.some(c=>c.__gone)){ CASES=CASES.filter(c=>!c.__gone); persistLocal(); renderLog(); }
     state.syncCounts={local:CASES.length, sheet:Object.keys(remote).length, waiting:todo.length, noRef:noRef.length};
     if(!todo.length){ if(manual) toast('Nothing waiting: every entry on this computer is already on the Google Sheet ('+Object.keys(remote).length+' on the sheet).'+(noRef.length?' '+noRef.length+' entr'+(noRef.length===1?'y has':'ies have')+' no valid Case Ref and cannot be sent.':'')); return; }
     let ok=0, fail=0, i=0; state.lastPushErr='';
