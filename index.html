@@ -20288,5 +20288,39 @@ function loadSample(i){ state.isSample=true; $('narrative').value=SAMPLES[i][1];
   });
 })();
 </script>
+<script>
+/* Install button (Dec 2026): on Android (Chrome, Edge, Samsung Internet) and on Windows/Mac Chrome or Edge, one tap
+   installs Smart VA as an app. On iPhone/iPad Safari it shows how to add it to the Home Screen. Hidden once installed. */
+(function(){
+  var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  if (standalone || location.protocol !== 'https:') return;
+  var css = document.createElement('style');
+  css.textContent = '#svaInstall{position:fixed;right:14px;bottom:14px;z-index:99999;display:none;align-items:center;gap:8px;'+
+    'background:#115e59;color:#fff;border:0;border-radius:999px;padding:12px 18px;font:600 15px/1.2 system-ui,sans-serif;'+
+    'box-shadow:0 6px 18px rgba(0,0,0,.25);cursor:pointer}#svaInstall .x{margin-left:6px;opacity:.75;font-weight:400}'+
+    '#svaIosTip{position:fixed;left:12px;right:12px;bottom:12px;z-index:99999;display:none;background:#fff;color:#0f172a;'+
+    'border:1px solid #cbd5e1;border-radius:14px;padding:12px 14px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.2)}';
+  document.head.appendChild(css);
+  var btn = document.createElement('button'); btn.id = 'svaInstall'; btn.type = 'button';
+  btn.innerHTML = '\u{1F4F2} Install Smart VA app<span class="x" title="Hide">\u2715</span>';
+  document.body.appendChild(btn);
+  var deferred = null;
+  window.addEventListener('beforeinstallprompt', function(e){ e.preventDefault(); deferred = e; if (!sessionStorage.getItem('svaInstallHide')) btn.style.display = 'flex'; });
+  btn.addEventListener('click', function(ev){
+    if (ev.target && ev.target.className === 'x'){ btn.style.display = 'none'; sessionStorage.setItem('svaInstallHide','1'); return; }
+    if (!deferred) return;
+    deferred.prompt(); deferred.userChoice.finally(function(){ deferred = null; btn.style.display = 'none'; });
+  });
+  window.addEventListener('appinstalled', function(){ btn.style.display = 'none'; });
+  var ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (ios && !localStorage.getItem('svaIosTipSeen')){
+    var tip = document.createElement('div'); tip.id = 'svaIosTip';
+    tip.innerHTML = '<b>Install Smart VA:</b> tap the Share button <b>\u2191</b>, then <b>Add to Home Screen</b>. '+
+      '<a href="#" style="float:right;color:#115e59;font-weight:600">OK</a>';
+    document.body.appendChild(tip); tip.style.display = 'block';
+    tip.querySelector('a').addEventListener('click', function(e){ e.preventDefault(); tip.style.display = 'none'; localStorage.setItem('svaIosTipSeen','1'); });
+  }
+})();
+</script>
 </body>
 </html>
